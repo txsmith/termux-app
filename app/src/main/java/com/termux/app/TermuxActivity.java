@@ -23,6 +23,7 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -49,6 +50,7 @@ import com.termux.app.settings.properties.TermuxAppSharedProperties;
 import com.termux.shared.interact.TextInputDialogUtils;
 import com.termux.shared.logger.Logger;
 import com.termux.shared.termux.TermuxUtils;
+import com.termux.shared.view.KeyboardUtils;
 import com.termux.shared.view.ViewUtils;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
@@ -158,6 +160,20 @@ public final class TermuxActivity extends Activity implements ServiceConnection 
 
     private int mTerminalToolbarDefaultHeight;
 
+    /** Tracks whether the soft keyboard is currently visible, to auto-hide extra keys. */
+    private boolean mSoftKeyboardVisible;
+
+    /** Layout listener that syncs extra keys toolbar visibility with soft keyboard. */
+    private final ViewTreeObserver.OnGlobalLayoutListener mKeyboardVisibilityListener = () -> {
+        boolean visible = KeyboardUtils.isSoftKeyboardVisible(this);
+        if (visible != mSoftKeyboardVisible) {
+            mSoftKeyboardVisible = visible;
+            ViewPager toolbar = getTerminalToolbarViewPager();
+            if (toolbar != null && mPreferences.shouldShowTerminalToolbar()) {
+                toolbar.setVisibility(visible ? View.VISIBLE : View.GONE);
+            }
+        }
+    };
 
     private static final int CONTEXT_MENU_SELECT_URL_ID = 0;
     private static final int CONTEXT_MENU_SHARE_TRANSCRIPT_ID = 1;
@@ -271,6 +287,8 @@ public final class TermuxActivity extends Activity implements ServiceConnection 
         if (mPreferences.isTerminalMarginAdjustmentEnabled())
             addTermuxActivityRootViewGlobalLayoutListener();
 
+        mTerminalView.getViewTreeObserver().addOnGlobalLayoutListener(mKeyboardVisibilityListener);
+
         registerTermuxActivityBroadcastReceiver();
     }
 
@@ -308,6 +326,8 @@ public final class TermuxActivity extends Activity implements ServiceConnection 
             mTermuxTerminalViewClient.onStop();
 
         removeTermuxActivityRootViewGlobalLayoutListener();
+
+        mTerminalView.getViewTreeObserver().removeOnGlobalLayoutListener(mKeyboardVisibilityListener);
 
         unregisterTermuxActivityBroadcastReceiever();
         getDrawer().closeDrawers();

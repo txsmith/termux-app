@@ -78,6 +78,13 @@ public final class TerminalView extends View {
     /** Keep track of the time when a touch event leading to sending mouse scroll events started. */
     private long mMouseStartDownTime = -1;
 
+    /** Two-finger tap detection state for toggling soft keyboard. */
+    private boolean mTwoFingerTapDetected;
+    private long mTwoFingerDownTime;
+    private float mTwoFingerDownX0, mTwoFingerDownY0;
+    private static final int TWO_FINGER_TAP_TIMEOUT_MS = 300;
+    private static final int TWO_FINGER_TAP_SLOP_PX = 50;
+
     final Scroller mScroller;
 
     /** What was left in from scrolling movement. */
@@ -590,6 +597,32 @@ public final class TerminalView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         if (mEmulator == null) return true;
         final int action = event.getAction();
+
+        // Two-finger tap detection: show soft keyboard regardless of mouse tracking state.
+        final int maskedAction = action & MotionEvent.ACTION_MASK;
+        if (maskedAction == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2) {
+            mTwoFingerTapDetected = true;
+            mTwoFingerDownTime = SystemClock.uptimeMillis();
+            mTwoFingerDownX0 = event.getX(0);
+            mTwoFingerDownY0 = event.getY(0);
+        } else if (maskedAction == MotionEvent.ACTION_MOVE && mTwoFingerTapDetected) {
+            float dx = event.getX(0) - mTwoFingerDownX0;
+            float dy = event.getY(0) - mTwoFingerDownY0;
+            if (dx * dx + dy * dy > TWO_FINGER_TAP_SLOP_PX * TWO_FINGER_TAP_SLOP_PX) {
+                mTwoFingerTapDetected = false; // Moved too far — it's a pinch/scroll, not a tap
+            }
+        } else if (maskedAction == MotionEvent.ACTION_POINTER_UP && mTwoFingerTapDetected) {
+            mTwoFingerTapDetected = false;
+            if (SystemClock.uptimeMillis() - mTwoFingerDownTime < TWO_FINGER_TAP_TIMEOUT_MS) {
+                requestFocus();
+                android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(this, 0);
+                return true;
+            }
+        } else if (maskedAction == MotionEvent.ACTION_UP || maskedAction == MotionEvent.ACTION_CANCEL) {
+            mTwoFingerTapDetected = false;
+        }
 
         if (isSelectingText()) {
             updateFloatingToolbarVisibility(event);
